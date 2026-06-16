@@ -45,6 +45,43 @@ public class Main {
     static List<Job> jobs = new ArrayList<>();
     static int nextJobId = 1;
 
+    // Centralized reaping logic used before prompts and by the jobs builtin
+    static void reapJobs(boolean forcePrintAll) {
+        if (jobs.isEmpty()) return;
+
+        int n = jobs.size();
+        List<Job> toRemove = new ArrayList<>();
+
+        for (int i = 0; i < n; i++) {
+            Job j = jobs.get(i);
+            boolean alive = j.process.isAlive();
+
+            // Calculate markers (+ or -) dynamically based on the current state of the list
+            char marker = ' ';
+            if (i == n - 1) {
+                marker = '+'; // Most recently started
+            } else if (i == n - 2) {
+                marker = '-'; // Second most recently started
+            }
+
+            if (!alive) {
+                // Process finished normally: print Done and schedule for removal
+                String status = "Done";
+                String paddedStatus = String.format("%-24s", status);
+                System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command);
+                toRemove.add(j);
+            } else if (forcePrintAll) {
+                // Process is still running: print only if explicitly requested via 'jobs'
+                String status = "Running";
+                String paddedStatus = String.format("%-24s", status);
+                System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command + " &");
+            }
+        }
+
+        // Flush reaped jobs from the tracking table
+        jobs.removeAll(toRemove);
+    }
+
     // Extract redirection properties from command tokens uniformly
     static RedirectionInfo extractRedirection(String[] tokens) {
         List<String> args = new ArrayList<>();
@@ -146,6 +183,9 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
+            // Point 1: Automatic reaping happens right before displaying the prompt
+            reapJobs(false);
+
             System.out.print("$ ");
 
             if (!scanner.hasNextLine()) {
@@ -281,44 +321,8 @@ public class Main {
                 }
 
                 if ("jobs".equals(cmd)) {
-                    // Create snapshots to process and display cleanly without side effects during loop
-                    List<Job> displayList = new ArrayList<>();
-                    List<Job> toRemove = new ArrayList<>();
-
-                    for (Job j : jobs) {
-                        displayList.add(j);
-                        if (!j.process.isAlive()) {
-                            toRemove.add(j); // Flag completed jobs to clear them after this call
-                        }
-                    }
-
-                    int n = displayList.size();
-                    for (int i = 0; i < n; i++) {
-                        Job j = displayList.get(i);
-                        char marker = ' ';
-                        
-                        if (i == n - 1) {
-                            marker = '+';
-                        } else if (i == n - 2) {
-                            marker = '-';
-                        }
-
-                        String status;
-                        String cmdStr;
-                        if (j.process.isAlive()) {
-                            status = "Running";
-                            cmdStr = j.command + " &"; // Appends '&' dynamically for active jobs
-                        } else {
-                            status = "Done";
-                            cmdStr = j.command;     // Exited cleanly without trailing '&'
-                        }
-
-                        String paddedStatus = String.format("%-24s", status);
-                        System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + cmdStr);
-                    }
-
-                    // Flush reaped jobs out of the global state tracker
-                    jobs.removeAll(toRemove);
+                    // Point 2: Force printing both active and reaped status targets on command demand
+                    reapJobs(true);
                     continue;
                 }
 
@@ -369,7 +373,7 @@ public class Main {
 
                         if (redir.background) {
                             int id = nextJobId++;
-                            // Store the raw base command without the explicit background trailing indicator
+                            // Store raw base command string
                             String baseCommand = String.join(" ", redir.args);
                             Job j = new Job(id, p, baseCommand);
                             jobs.add(j);
