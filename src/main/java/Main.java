@@ -7,6 +7,41 @@ public class Main {
     // Track the current working directory for the shell
     static String currentDir = System.getProperty("user.dir");
 
+    // Parse a command line handling single quotes
+    static String[] parseCommand(String line) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+
+            if (c == '\'' && !inQuotes) {
+                // Start of single-quoted section
+                inQuotes = true;
+            } else if (c == '\'' && inQuotes) {
+                // End of single-quoted section
+                inQuotes = false;
+            } else if (Character.isWhitespace(c) && !inQuotes) {
+                // Whitespace outside quotes acts as token delimiter
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current = new StringBuilder();
+                }
+            } else {
+                // Regular character (or whitespace inside quotes)
+                current.append(c);
+            }
+        }
+
+        // Add the last token
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens.toArray(new String[0]);
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -30,8 +65,11 @@ public class Main {
             }
 
             // Extract the command name (first token)
-            String[] parts = line.split("\\s+");
-            String cmd = parts.length > 0 ? parts[0] : line;
+            String[] parts = parseCommand(line);
+            if (parts.length == 0) {
+                continue;
+            }
+            String cmd = parts[0];
 
             // Handle builtin `exit` — terminate the shell
             if ("exit".equals(cmd)) {
