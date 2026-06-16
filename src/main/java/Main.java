@@ -24,7 +24,7 @@ public class Main {
             }
 
             // Extract the command name (first token)
-            String[] parts = line.split("\\\\s+");
+            String[] parts = line.split("\\s+");
             String cmd = parts.length > 0 ? parts[0] : line;
 
             // Handle builtin `exit` — terminate the shell
