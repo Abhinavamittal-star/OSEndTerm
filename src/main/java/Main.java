@@ -100,6 +100,13 @@ public class Main {
                     continue;
                 }
                 String path = parts[1];
+                // Expand ~ to home directory
+                if (path.equals("~")) {
+                    path = System.getProperty("user.home");
+                } else if (path.startsWith("~/")) {
+                    String home = System.getProperty("user.home");
+                    path = home + path.substring(1);  // Replace ~ with home directory
+                }
                 File dir = new File(currentDir, path);  // Resolve relative to currentDir
                 if (dir.isDirectory()) {
                     try {
