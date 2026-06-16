@@ -7,22 +7,23 @@ public class Main {
     // Track the current working directory for the shell
     static String currentDir = System.getProperty("user.dir");
 
-    // Parse a command line handling single quotes
+    // Parse a command line handling single and double quotes
     static String[] parseCommand(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
-        boolean inQuotes = false;
+        boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
 
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
 
-            if (c == '\'' && !inQuotes) {
-                // Start of single-quoted section
-                inQuotes = true;
-            } else if (c == '\'' && inQuotes) {
-                // End of single-quoted section
-                inQuotes = false;
-            } else if (Character.isWhitespace(c) && !inQuotes) {
+            if (c == '\'' && !inDoubleQuotes) {
+                // Toggle single quotes (not inside double quotes)
+                inSingleQuotes = !inSingleQuotes;
+            } else if (c == '"' && !inSingleQuotes) {
+                // Toggle double quotes (not inside single quotes)
+                inDoubleQuotes = !inDoubleQuotes;
+            } else if (Character.isWhitespace(c) && !inSingleQuotes && !inDoubleQuotes) {
                 // Whitespace outside quotes acts as token delimiter
                 if (current.length() > 0) {
                     tokens.add(current.toString());
