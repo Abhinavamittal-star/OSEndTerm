@@ -2,7 +2,23 @@ import java.util.Scanner;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        // Print the shell prompt for stage 1
+        Scanner scanner = new Scanner(System.in);
+
+        // Print the prompt
         System.out.print("$ ");
+
+        // Read one line of user input
+        if (!scanner.hasNextLine()) {
+            return;
+        }
+        String line = scanner.nextLine();
+        if (line == null || line.isEmpty()) {
+            return;
+        }
+
+        // Extract the command name (first token) and print error
+        String[] parts = line.split("\\s+");
+        String cmd = parts.length > 0 ? parts[0] : line;
+        System.out.println(cmd + ": command not found");
     }
 }
