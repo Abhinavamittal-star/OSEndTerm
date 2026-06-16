@@ -100,12 +100,11 @@ public class Main {
             }
 
             if (executablePath != null) {
-                // Execute the program with all arguments
+                // Execute the program via shell so argv[0] is the command name, not the full path
                 List<String> cmdList = new ArrayList<>();
-                cmdList.add(executablePath);
-                for (int i = 1; i < parts.length; i++) {
-                    cmdList.add(parts[i]);
-                }
+                cmdList.add("/bin/sh");
+                cmdList.add("-c");
+                cmdList.add(line); // Pass the original line to the shell
 
                 try {
                     ProcessBuilder pb = new ProcessBuilder(cmdList);
