@@ -7,7 +7,7 @@ public class Main {
     // Track the current working directory for the shell
     static String currentDir = System.getProperty("user.dir");
 
-    // Parse a command line handling single and double quotes
+    // Parse a command line handling single quotes, double quotes, and backslash escaping
     static String[] parseCommand(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -17,7 +17,15 @@ public class Main {
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
 
-            if (c == '\'' && !inDoubleQuotes) {
+            if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
+                // Backslash outside quotes - escape the next character
+                if (i + 1 < line.length()) {
+                    current.append(line.charAt(i + 1));
+                    i++;  // Skip the escaped character
+                } else {
+                    current.append('\\');  // Trailing backslash stays as-is
+                }
+            } else if (c == '\'' && !inDoubleQuotes) {
                 // Toggle single quotes (not inside double quotes)
                 inSingleQuotes = !inSingleQuotes;
             } else if (c == '"' && !inSingleQuotes) {
