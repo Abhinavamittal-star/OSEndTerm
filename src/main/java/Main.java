@@ -1,15 +1,4 @@
-Here is the updated Java code for your shell.
 
-### Key Changes Made:
-
-1. **`jobs` Builtin Formatting**: Updated the output format using `String.format("%-24s", "Running")` to ensure the status field is exactly 24 characters wide, including the trailing spaces.
-2. **Command String Modification**: Appended ` &` to the `fullCommand` string when storing background jobs so it matches the expected trailing format shown in the test execution.
-
----
-
-### Updated Code
-
-```java
 import java.util.Scanner;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -379,5 +368,3 @@ public class Main {
         }
     }
 }
-
-```
