@@ -99,7 +99,10 @@ public class Main {
                     System.out.println("cd: not enough arguments");
                     continue;
                 }
-                String path = parts[1];
+                
+                String originalPath = parts[1];
+                String path = originalPath;
+                
                 // Expand ~ to home directory
                 if (path.equals("~")) {
                     path = System.getProperty("user.home");
@@ -107,15 +110,26 @@ public class Main {
                     String home = System.getProperty("user.home");
                     path = home + path.substring(1);  // Replace ~ with home directory
                 }
-                File dir = new File(currentDir, path);  // Resolve relative to currentDir
-                if (dir.isDirectory()) {
-                    try {
-                        currentDir = dir.getCanonicalPath();  // Canonicalize to resolve .. and .
-                    } catch (Exception e) {
-                        System.out.println("cd: " + path + ": No such file or directory");
-                    }
+                
+                // Fix: If it's an absolute path (or expanded ~), don't prepend currentDir
+                File dir;
+                if (path.startsWith("/")) {
+                    dir = new File(path);
                 } else {
-                    System.out.println("cd: " + path + ": No such file or directory");
+                    dir = new File(currentDir, path);
+                }
+                
+                try {
+                    // Convert to canonical file to clean up any '.' or '..' sequences safely
+                    File canonicalDir = dir.getCanonicalFile();
+                    
+                    if (canonicalDir.isDirectory()) {
+                        currentDir = canonicalDir.getPath();
+                    } else {
+                        System.out.println("cd: " + originalPath + ": No such file or directory");
+                    }
+                } catch (Exception e) {
+                    System.out.println("cd: " + originalPath + ": No such file or directory");
                 }
                 continue;
             }
