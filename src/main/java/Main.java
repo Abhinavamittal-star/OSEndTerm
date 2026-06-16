@@ -45,7 +45,6 @@ public class Main {
     static List<Job> jobs = new ArrayList<>();
     static int globalSequence = 0;
 
-    // Dynamically calculate the smallest unassigned job ID starting from 1
     static int getSmallestAvailableJobId() {
         int id = 1;
         while (true) {
@@ -63,14 +62,11 @@ public class Main {
         }
     }
 
-    // Centralized reaping logic used before prompts and by the jobs builtin
     static void reapJobs(boolean forcePrintAll) {
         if (jobs.isEmpty()) return;
 
-        // 1. Sort jobs by ID to ensure sequential listing (1, 2, 3...)
         jobs.sort((a, b) -> Integer.compare(a.id, b.id));
 
-        // 2. Identify the most recent (+) and second most recent (-) jobs by sequence order
         int maxSeq = -1;
         int secondMaxSeq = -1;
         for (Job j : jobs) {
@@ -106,11 +102,9 @@ public class Main {
             }
         }
 
-        // Flush reaped jobs from the tracking table
         jobs.removeAll(toRemove);
     }
 
-    // Extract redirection properties from command tokens uniformly
     static RedirectionInfo extractRedirection(String[] tokens) {
         List<String> args = new ArrayList<>();
         String outputFile = null;
@@ -155,7 +149,6 @@ public class Main {
         return new RedirectionInfo(args.toArray(new String[0]), outputFile, outputAppend, errorFile, errorAppend, background);
     }
 
-    // Parse a command line handling single quotes, double quotes, and backslash escaping
     static String[] parseCommand(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -231,6 +224,85 @@ public class Main {
                 continue;
             }
 
+            // --- Handle Pipelines (|) ---
+            int pipeIndex = -1;
+            for (int i = 0; i < parts.length; i++) {
+                if ("|".equals(parts[i])) {
+                    pipeIndex = i;
+                    break;
+                }
+            }
+
+            if (pipeIndex != -1) {
+                String[] parts1 = java.util.Arrays.copyOfRange(parts, 0, pipeIndex);
+                String[] parts2 = java.util.Arrays.copyOfRange(parts, pipeIndex + 1, parts.length);
+
+                if (parts1.length > 0 && parts2.length > 0) {
+                    RedirectionInfo redir1 = extractRedirection(parts1);
+                    RedirectionInfo redir2 = extractRedirection(parts2);
+
+                    if (redir1.args.length > 0 && redir2.args.length > 0) {
+                        try {
+                            ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
+                            ProcessBuilder pb2 = new ProcessBuilder(redir2.args);
+
+                            pb1.directory(new File(currentDir));
+                            pb2.directory(new File(currentDir));
+
+                            // Pipeline command 1 standard input and error rules
+                            pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                            if (redir1.errorFile != null) {
+                                File errFile = new File(redir1.errorFile);
+                                if (redir1.errorAppend) pb1.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                else pb1.redirectError(ProcessBuilder.Redirect.to(errFile));
+                            } else {
+                                pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            }
+
+                            // Pipeline command 2 standard output and error rules
+                            if (redir2.outputFile != null) {
+                                File outFile = new File(redir2.outputFile);
+                                if (redir2.outputAppend) pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(outFile));
+                                else pb2.redirectOutput(ProcessBuilder.Redirect.to(outFile));
+                            } else {
+                                pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            }
+
+                            if (redir2.errorFile != null) {
+                                File errFile = new File(redir2.errorFile);
+                                if (redir2.errorAppend) pb2.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                else pb2.redirectError(ProcessBuilder.Redirect.to(errFile));
+                            } else {
+                                pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            }
+
+                            List<ProcessBuilder> builders = new ArrayList<>();
+                            builders.add(pb1);
+                            builders.add(pb2);
+
+                            List<Process> pList = ProcessBuilder.startPipeline(builders);
+
+                            if (redir2.background) {
+                                int id = getSmallestAvailableJobId();
+                                String baseCommand = String.join(" ", redir1.args) + " | " + String.join(" ", redir2.args);
+                                Job j = new Job(id, pList.get(pList.size() - 1), baseCommand, ++globalSequence);
+                                jobs.add(j);
+                                long pid = -1;
+                                try { pid = pList.get(pList.size() - 1).pid(); } catch (Throwable t) {}
+                                System.out.println("[" + id + "] " + pid);
+                            } else {
+                                // Wait specifically for the last process to finish output production
+                                pList.get(pList.size() - 1).waitFor();
+                            }
+                        } catch (Exception e) {
+                            System.err.println("Pipeline execution error");
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            // --- Handle Non-Pipeline Commands ---
             RedirectionInfo redir = extractRedirection(parts);
             if (redir.args.length == 0) {
                 continue;
