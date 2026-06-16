@@ -1,4 +1,5 @@
 import java.util.Scanner;
+import java.io.File;
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -36,9 +37,32 @@ public class Main {
             if ("type".equals(cmd)) {
                 if (parts.length > 1) {
                     String target = parts[1];
+
+                    // If target is a shell builtin
                     if ("echo".equals(target) || "exit".equals(target) || "type".equals(target)) {
                         System.out.println(target + " is a shell builtin");
-                    } else {
+                        continue;
+                    }
+
+                    // Otherwise search PATH for an executable file named `target`
+                    String pathEnv = System.getenv("PATH");
+                    boolean found = false;
+                    if (pathEnv != null && !pathEnv.isEmpty()) {
+                        String[] dirs = pathEnv.split(File.pathSeparator);
+                        for (String dir : dirs) {
+                            if (dir == null || dir.isEmpty()) continue;
+                            File f = new File(dir, target);
+                            if (!f.exists()) continue;
+                            if (f.isFile() && f.canExecute()) {
+                                System.out.println(target + " is " + f.getAbsolutePath());
+                                found = true;
+                                break;
+                            }
+                            // If file exists but isn't executable, skip it
+                        }
+                    }
+
+                    if (!found) {
                         System.out.println(target + ": not found");
                     }
                 } else {
