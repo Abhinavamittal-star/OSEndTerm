@@ -24,54 +24,82 @@ class RedirectionInfo {
 }
 
 public class Main {
-    // Track the current working directory for the shell
     static String currentDir = System.getProperty("user.dir");
 
-    // Simple job struct
     static class Job {
         int id;
         Process process;
         String command;
         boolean done;
+        int sequence; // Tracks true execution order for markers (+/-)
 
-        Job(int id, Process process, String command) {
+        Job(int id, Process process, String command, int sequence) {
             this.id = id;
             this.process = process;
             this.command = command;
             this.done = false;
+            this.sequence = sequence;
         }
     }
 
     static List<Job> jobs = new ArrayList<>();
-    static int nextJobId = 1;
+    static int globalSequence = 0;
+
+    // Dynamically calculate the smallest unassigned job ID starting from 1
+    static int getSmallestAvailableJobId() {
+        int id = 1;
+        while (true) {
+            boolean found = false;
+            for (Job j : jobs) {
+                if (j.id == id) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return id;
+            }
+            id++;
+        }
+    }
 
     // Centralized reaping logic used before prompts and by the jobs builtin
     static void reapJobs(boolean forcePrintAll) {
         if (jobs.isEmpty()) return;
 
-        int n = jobs.size();
+        // 1. Sort jobs by ID to ensure sequential listing (1, 2, 3...)
+        jobs.sort((a, b) -> Integer.compare(a.id, b.id));
+
+        // 2. Identify the most recent (+) and second most recent (-) jobs by sequence order
+        int maxSeq = -1;
+        int secondMaxSeq = -1;
+        for (Job j : jobs) {
+            if (j.sequence > maxSeq) {
+                secondMaxSeq = maxSeq;
+                maxSeq = j.sequence;
+            } else if (j.sequence > secondMaxSeq) {
+                secondMaxSeq = j.sequence;
+            }
+        }
+
         List<Job> toRemove = new ArrayList<>();
 
-        for (int i = 0; i < n; i++) {
-            Job j = jobs.get(i);
+        for (Job j : jobs) {
             boolean alive = j.process.isAlive();
 
-            // Calculate markers (+ or -) dynamically based on the current state of the list
             char marker = ' ';
-            if (i == n - 1) {
-                marker = '+'; // Most recently started
-            } else if (i == n - 2) {
-                marker = '-'; // Second most recently started
+            if (j.sequence == maxSeq) {
+                marker = '+';
+            } else if (j.sequence == secondMaxSeq) {
+                marker = '-';
             }
 
             if (!alive) {
-                // Process finished normally: print Done and schedule for removal
                 String status = "Done";
                 String paddedStatus = String.format("%-24s", status);
                 System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command);
                 toRemove.add(j);
             } else if (forcePrintAll) {
-                // Process is still running: print only if explicitly requested via 'jobs'
                 String status = "Running";
                 String paddedStatus = String.format("%-24s", status);
                 System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command + " &");
@@ -93,33 +121,31 @@ public class Main {
 
         for (int i = 0; i < tokens.length; i++) {
             String token = tokens[i];
-            // handle append-aware tokens first
             if ("1>>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
                 outputAppend = true;
-                i++; // skip filename
+                i++;
             } else if ("2>>".equals(token) && i + 1 < tokens.length) {
                 errorFile = tokens[i + 1];
                 errorAppend = true;
-                i++; // skip filename
+                i++;
             } else if (">>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
                 outputAppend = true;
-                i++;  // Skip filename
+                i++;
             } else if ("2>".equals(token) && i + 1 < tokens.length) {
                 errorFile = tokens[i + 1];
                 errorAppend = false;
-                i++;  // Skip filename
+                i++;
             } else if ("1>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
                 outputAppend = false;
-                i++;  // Skip the filename
+                i++;
             } else if (">".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
                 outputAppend = false;
-                i++;  // Skip filename
+                i++;
             } else if ("&".equals(token) && i == tokens.length - 1) {
-                // Trailing & means background job
                 background = true;
             } else {
                 args.add(token);
@@ -183,7 +209,6 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
-            // Point 1: Automatic reaping happens right before displaying the prompt
             reapJobs(false);
 
             System.out.print("$ ");
@@ -201,27 +226,23 @@ public class Main {
                 continue;
             }
 
-            // 1. Initial Token Parsing
             String[] parts = parseCommand(line);
             if (parts.length == 0) {
                 continue;
             }
 
-            // 2. Extract Redirection Properties Globally
             RedirectionInfo redir = extractRedirection(parts);
             if (redir.args.length == 0) {
                 continue;
             }
             String cmd = redir.args[0];
 
-            // Capture original streams to restore them after executing builtins
             PrintStream originalOut = System.out;
             PrintStream originalErr = System.err;
             PrintStream newOut = null;
             PrintStream newErr = null;
 
             try {
-                // Handle standard output redirection for builtins
                 if (redir.outputFile != null) {
                     File outFile = new File(redir.outputFile);
                     File parentDir = outFile.getParentFile();
@@ -232,7 +253,6 @@ public class Main {
                     System.setOut(newOut);
                 }
 
-                // Handle standard error redirection for builtins
                 if (redir.errorFile != null) {
                     File errFile = new File(redir.errorFile);
                     File parentDir = errFile.getParentFile();
@@ -243,7 +263,6 @@ public class Main {
                     System.setErr(newErr);
                 }
 
-                // --- Handle Builtin Commands ---
                 if ("exit".equals(cmd)) {
                     break;
                 }
@@ -321,12 +340,10 @@ public class Main {
                 }
 
                 if ("jobs".equals(cmd)) {
-                    // Point 2: Force printing both active and reaped status targets on command demand
                     reapJobs(true);
                     continue;
                 }
 
-                // --- Handle External Executables ---
                 String pathEnv = System.getenv("PATH");
                 String executablePath = null;
                 if (pathEnv != null && !pathEnv.isEmpty()) {
@@ -343,11 +360,9 @@ public class Main {
 
                 if (executablePath != null) {
                     try {
-                        // Pass cleaned arguments directly to ProcessBuilder
                         ProcessBuilder pb = new ProcessBuilder(redir.args);
                         pb.directory(new File(currentDir));
 
-                        // Route Process stdout
                         if (redir.outputFile != null) {
                             File outFile = new File(redir.outputFile);
                             if (redir.outputAppend) {
@@ -359,7 +374,6 @@ public class Main {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
 
-                        // Route Process stderr
                         if (redir.errorFile != null) {
                             File errFile = new File(redir.errorFile);
                             if (redir.errorAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(errFile)); else pb.redirectError(ProcessBuilder.Redirect.to(errFile));
@@ -372,10 +386,9 @@ public class Main {
                         Process p = pb.start();
 
                         if (redir.background) {
-                            int id = nextJobId++;
-                            // Store raw base command string
+                            int id = getSmallestAvailableJobId();
                             String baseCommand = String.join(" ", redir.args);
-                            Job j = new Job(id, p, baseCommand);
+                            Job j = new Job(id, p, baseCommand, ++globalSequence);
                             jobs.add(j);
                             long pid = -1;
                             try { pid = p.pid(); } catch (Throwable t) {}
@@ -391,7 +404,6 @@ public class Main {
                 }
 
             } finally {
-                // Ensure streams are always cleaned up and restored back to normal console output
                 System.setOut(originalOut);
                 System.setErr(originalErr);
                 if (newOut != null) newOut.close();
