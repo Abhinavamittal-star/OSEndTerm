@@ -9,13 +9,15 @@ class RedirectionInfo {
     String[] args;
     String outputFile;
     String errorFile;
-    boolean append;
+    boolean outputAppend;
+    boolean errorAppend;
 
-    RedirectionInfo(String[] args, String outputFile, String errorFile, boolean append) {
+    RedirectionInfo(String[] args, String outputFile, boolean outputAppend, String errorFile, boolean errorAppend) {
         this.args = args;
         this.outputFile = outputFile;
         this.errorFile = errorFile;
-        this.append = append;
+        this.outputAppend = outputAppend;
+        this.errorAppend = errorAppend;
     }
 }
 
@@ -28,31 +30,42 @@ public class Main {
         List<String> args = new ArrayList<>();
         String outputFile = null;
         String errorFile = null;
-        boolean append = false;
+        boolean outputAppend = false;
+        boolean errorAppend = false;
 
         for (int i = 0; i < tokens.length; i++) {
             String token = tokens[i];
-            if (">>".equals(token) && i + 1 < tokens.length) {
+            // handle append-aware tokens first
+            if ("1>>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
-                append = true;
-                i++;  // Skip filename
-            } else if (">".equals(token) && i + 1 < tokens.length) {
+                outputAppend = true;
+                i++; // skip filename
+            } else if ("2>>".equals(token) && i + 1 < tokens.length) {
+                errorFile = tokens[i + 1];
+                errorAppend = true;
+                i++; // skip filename
+            } else if (">>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
-                append = false;
+                outputAppend = true;
                 i++;  // Skip filename
             } else if ("2>".equals(token) && i + 1 < tokens.length) {
                 errorFile = tokens[i + 1];
+                errorAppend = false;
                 i++;  // Skip filename
             } else if ("1>".equals(token) && i + 1 < tokens.length) {
                 outputFile = tokens[i + 1];
-                append = false;
+                outputAppend = false;
+                i++;  // Skip the filename
+            } else if (">".equals(token) && i + 1 < tokens.length) {
+                outputFile = tokens[i + 1];
+                outputAppend = false;
                 i++;  // Skip filename
             } else {
                 args.add(token);
             }
         }
 
-        return new RedirectionInfo(args.toArray(new String[0]), outputFile, errorFile, append);
+        return new RedirectionInfo(args.toArray(new String[0]), outputFile, outputAppend, errorFile, errorAppend);
     }
 
     // Parse a command line handling single quotes, double quotes, and backslash escaping
@@ -151,7 +164,7 @@ public class Main {
                     if (parentDir != null && !parentDir.exists()) {
                         parentDir.mkdirs();
                     }
-                    newOut = new PrintStream(new FileOutputStream(outFile, redir.append));
+                    newOut = new PrintStream(new FileOutputStream(outFile, redir.outputAppend));
                     System.setOut(newOut);
                 }
 
@@ -162,7 +175,7 @@ public class Main {
                     if (parentDir != null && !parentDir.exists()) {
                         parentDir.mkdirs();
                     }
-                    newErr = new PrintStream(new FileOutputStream(errFile, false));
+                    newErr = new PrintStream(new FileOutputStream(errFile, redir.errorAppend));
                     System.setErr(newErr);
                 }
 
@@ -267,7 +280,7 @@ public class Main {
                         // Route Process stdout
                         if (redir.outputFile != null) {
                             File outFile = new File(redir.outputFile);
-                            if (redir.append) {
+                            if (redir.outputAppend) {
                                 pb.redirectOutput(ProcessBuilder.Redirect.appendTo(outFile));
                             } else {
                                 pb.redirectOutput(ProcessBuilder.Redirect.to(outFile));
@@ -279,7 +292,7 @@ public class Main {
                         // Route Process stderr
                         if (redir.errorFile != null) {
                             File errFile = new File(redir.errorFile);
-                            pb.redirectError(ProcessBuilder.Redirect.to(errFile));
+                            if (redir.errorAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(errFile)); else pb.redirectError(ProcessBuilder.Redirect.to(errFile));
                         } else {
                             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
