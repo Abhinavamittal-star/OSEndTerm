@@ -103,12 +103,15 @@ public class Main {
                 String originalPath = parts[1];
                 String path = originalPath;
                 
-                // Expand ~ to home directory
+                // Expand ~ to home directory (from HOME env var, fallback to user.home)
+                String homeDir = System.getenv("HOME");
+                if (homeDir == null || homeDir.isEmpty()) {
+                    homeDir = System.getProperty("user.home");
+                }
                 if (path.equals("~")) {
-                    path = System.getProperty("user.home");
+                    path = homeDir;
                 } else if (path.startsWith("~/")) {
-                    String home = System.getProperty("user.home");
-                    path = home + path.substring(1);  // Replace ~ with home directory
+                    path = homeDir + path.substring(1);  // Replace ~ with home directory
                 }
                 
                 // Fix: If it's an absolute path (or expanded ~), don't prepend currentDir
