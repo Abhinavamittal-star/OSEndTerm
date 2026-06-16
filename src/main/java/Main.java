@@ -100,7 +100,7 @@ public class Main {
                     continue;
                 }
                 String path = parts[1];
-                File dir = new File(path);
+                File dir = new File(currentDir, path);  // Resolve relative to currentDir
                 if (dir.isDirectory()) {
                     currentDir = dir.getAbsolutePath();
                 } else {
