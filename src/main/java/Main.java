@@ -281,30 +281,44 @@ public class Main {
                 }
 
                 if ("jobs".equals(cmd)) {
-                    // 1. Gather all running active background jobs
-                    List<Job> activeJobs = new ArrayList<>();
+                    // Create snapshots to process and display cleanly without side effects during loop
+                    List<Job> displayList = new ArrayList<>();
+                    List<Job> toRemove = new ArrayList<>();
+
                     for (Job j : jobs) {
-                        if (!j.done && j.process.isAlive()) {
-                            activeJobs.add(j);
+                        displayList.add(j);
+                        if (!j.process.isAlive()) {
+                            toRemove.add(j); // Flag completed jobs to clear them after this call
                         }
                     }
 
-                    int n = activeJobs.size();
-                    // 2. Iterate and dynamically apply recency markers (+ or -)
+                    int n = displayList.size();
                     for (int i = 0; i < n; i++) {
-                        Job j = activeJobs.get(i);
+                        Job j = displayList.get(i);
                         char marker = ' ';
                         
                         if (i == n - 1) {
-                            marker = '+'; // Most recently started
+                            marker = '+';
                         } else if (i == n - 2) {
-                            marker = '-'; // Second most recently started
+                            marker = '-';
                         }
 
-                        String status = "Running";
+                        String status;
+                        String cmdStr;
+                        if (j.process.isAlive()) {
+                            status = "Running";
+                            cmdStr = j.command + " &"; // Appends '&' dynamically for active jobs
+                        } else {
+                            status = "Done";
+                            cmdStr = j.command;     // Exited cleanly without trailing '&'
+                        }
+
                         String paddedStatus = String.format("%-24s", status);
-                        System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command);
+                        System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + cmdStr);
                     }
+
+                    // Flush reaped jobs out of the global state tracker
+                    jobs.removeAll(toRemove);
                     continue;
                 }
 
@@ -355,9 +369,9 @@ public class Main {
 
                         if (redir.background) {
                             int id = nextJobId++;
-                            // Re-append the background symbol for precise jobs listing output matches
-                            String fullCommand = String.join(" ", redir.args) + " &";
-                            Job j = new Job(id, p, fullCommand);
+                            // Store the raw base command without the explicit background trailing indicator
+                            String baseCommand = String.join(" ", redir.args);
+                            Job j = new Job(id, p, baseCommand);
                             jobs.add(j);
                             long pid = -1;
                             try { pid = p.pid(); } catch (Throwable t) {}
