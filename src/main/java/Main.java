@@ -41,7 +41,7 @@ public class Main {
                     String target = parts[1];
 
                     // If target is a shell builtin
-                    if ("echo".equals(target) || "exit".equals(target) || "type".equals(target)) {
+                    if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target)) {
                         System.out.println(target + " is a shell builtin");
                         continue;
                     }
@@ -81,6 +81,12 @@ public class Main {
                 } else {
                     System.out.println();
                 }
+                continue;
+            }
+
+            // Handle builtin `pwd` — print current working directory
+            if ("pwd".equals(cmd)) {
+                System.out.println(System.getProperty("user.dir"));
                 continue;
             }
 
