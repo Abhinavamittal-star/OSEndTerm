@@ -102,7 +102,11 @@ public class Main {
                 String path = parts[1];
                 File dir = new File(currentDir, path);  // Resolve relative to currentDir
                 if (dir.isDirectory()) {
-                    currentDir = dir.getAbsolutePath();
+                    try {
+                        currentDir = dir.getCanonicalPath();  // Canonicalize to resolve .. and .
+                    } catch (Exception e) {
+                        System.out.println("cd: " + path + ": No such file or directory");
+                    }
                 } else {
                     System.out.println("cd: " + path + ": No such file or directory");
                 }
