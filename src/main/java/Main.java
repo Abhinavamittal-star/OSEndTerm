@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Main {
+    // Track the current working directory for the shell
+    static String currentDir = System.getProperty("user.dir");
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -41,7 +44,7 @@ public class Main {
                     String target = parts[1];
 
                     // If target is a shell builtin
-                    if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target)) {
+                    if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target) || "cd".equals(target)) {
                         System.out.println(target + " is a shell builtin");
                         continue;
                     }
@@ -86,7 +89,23 @@ public class Main {
 
             // Handle builtin `pwd` — print current working directory
             if ("pwd".equals(cmd)) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDir);
+                continue;
+            }
+
+            // Handle builtin `cd` — change directory
+            if ("cd".equals(cmd)) {
+                if (parts.length < 2) {
+                    System.out.println("cd: not enough arguments");
+                    continue;
+                }
+                String path = parts[1];
+                File dir = new File(path);
+                if (dir.isDirectory()) {
+                    currentDir = dir.getAbsolutePath();
+                } else {
+                    System.out.println("cd: " + path + ": No such file or directory");
+                }
                 continue;
             }
 
@@ -114,6 +133,7 @@ public class Main {
 
                 try {
                     ProcessBuilder pb = new ProcessBuilder(cmdList);
+                    pb.directory(new File(currentDir)); // Set working directory
                     pb.inheritIO(); // Inherit stdin/stdout/stderr from parent
                     Process p = pb.start();
                     p.waitFor(); // Wait for process to finish
