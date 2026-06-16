@@ -1,5 +1,7 @@
 import java.util.Scanner;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -82,8 +84,41 @@ public class Main {
                 continue;
             }
 
-            // Unknown command — print error
-            System.out.println(cmd + ": command not found");
+            // Try to execute as external program
+            String pathEnv = System.getenv("PATH");
+            String executablePath = null;
+            if (pathEnv != null && !pathEnv.isEmpty()) {
+                String[] dirs = pathEnv.split(File.pathSeparator);
+                for (String dir : dirs) {
+                    if (dir == null || dir.isEmpty()) continue;
+                    File f = new File(dir, cmd);
+                    if (f.exists() && f.isFile() && f.canExecute()) {
+                        executablePath = f.getAbsolutePath();
+                        break;
+                    }
+                }
+            }
+
+            if (executablePath != null) {
+                // Execute the program with all arguments
+                List<String> cmdList = new ArrayList<>();
+                cmdList.add(executablePath);
+                for (int i = 1; i < parts.length; i++) {
+                    cmdList.add(parts[i]);
+                }
+
+                try {
+                    ProcessBuilder pb = new ProcessBuilder(cmdList);
+                    pb.inheritIO(); // Inherit stdin/stdout/stderr from parent
+                    Process p = pb.start();
+                    p.waitFor(); // Wait for process to finish
+                } catch (Exception e) {
+                    System.err.println(cmd + ": error executing program");
+                }
+            } else {
+                // Unknown command — print error
+                System.out.println(cmd + ": command not found");
+            }
         }
     }
 }
