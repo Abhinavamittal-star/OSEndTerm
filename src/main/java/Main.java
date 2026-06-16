@@ -32,6 +32,21 @@ public class Main {
                 break;
             }
 
+            // Handle builtin `type` — report if a command is a shell builtin
+            if ("type".equals(cmd)) {
+                if (parts.length > 1) {
+                    String target = parts[1];
+                    if ("echo".equals(target) || "exit".equals(target) || "type".equals(target)) {
+                        System.out.println(target + " is a shell builtin");
+                    } else {
+                        System.out.println(target + ": not found");
+                    }
+                } else {
+                    System.out.println("type: not found");
+                }
+                continue;
+            }
+
             // Handle builtin `echo` — print arguments joined by spaces
             if ("echo".equals(cmd)) {
                 if (parts.length > 1) {
