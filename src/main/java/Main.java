@@ -509,7 +509,7 @@ public class Main {
                                 if (newOut != null) newOut.close();
                                 if (newErr != null) newErr.close();
                             }
-                        } nullify {
+                        } finally {
                             System.setOut(originalOut);
                             System.setErr(originalErr);
                         }
