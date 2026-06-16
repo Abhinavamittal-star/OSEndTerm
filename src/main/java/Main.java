@@ -65,6 +65,13 @@ public class Main {
     static void reapJobs(boolean forcePrintAll) {
         if (jobs.isEmpty()) return;
 
+        // Introduce a microscopic window for exiting background processes to cleanly flip state
+        try {
+            Thread.sleep(20);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
         jobs.sort((a, b) -> Integer.compare(a.id, b.id));
 
         int maxSeq = -1;
@@ -105,7 +112,6 @@ public class Main {
         jobs.removeAll(toRemove);
     }
 
-    // Helper to execute built-in commands reliably anywhere in the execution cycle
     static boolean tryExecuteBuiltin(String[] args) {
         if (args.length == 0) return false;
         String cmd = args[0];
@@ -337,7 +343,6 @@ public class Main {
 
                         try {
                             if (!isBuiltin1 && !isBuiltin2) {
-                                // CASE 1: Both External Commands
                                 ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
                                 ProcessBuilder pb2 = new ProcessBuilder(redir2.args);
 
@@ -388,7 +393,6 @@ public class Main {
                                 }
 
                             } else if (isBuiltin1 && !isBuiltin2) {
-                                // CASE 2: Built-in | External (e.g., echo apple-orange | wc)
                                 java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
                                 PrintStream ps = new PrintStream(baos);
                                 System.setOut(ps);
@@ -439,7 +443,6 @@ public class Main {
                                 }
 
                             } else if (!isBuiltin1 && isBuiltin2) {
-                                // CASE 3: External | Built-in (e.g., ls | type exit)
                                 ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
                                 pb1.directory(new File(currentDir));
                                 pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
@@ -455,7 +458,6 @@ public class Main {
 
                                 Process p1 = pb1.start();
 
-                                // Drain pipeline input gracefully to avoid blocking or Broken Pipes
                                 try (java.io.InputStream is = p1.getInputStream()) {
                                     is.readAllBytes();
                                 }
@@ -480,7 +482,6 @@ public class Main {
                                 if (newErr != null) newErr.close();
 
                             } else {
-                                // CASE 4: Built-in | Built-in
                                 java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
                                 PrintStream ps = new PrintStream(baos);
                                 System.setOut(ps);
@@ -508,7 +509,7 @@ public class Main {
                                 if (newOut != null) newOut.close();
                                 if (newErr != null) newErr.close();
                             }
-                        } finally {
+                        } nullify {
                             System.setOut(originalOut);
                             System.setErr(originalErr);
                         }
