@@ -32,6 +32,17 @@ public class Main {
                 break;
             }
 
+            // Handle builtin `echo` — print arguments joined by spaces
+            if ("echo".equals(cmd)) {
+                if (parts.length > 1) {
+                    String[] argsPart = java.util.Arrays.copyOfRange(parts, 1, parts.length);
+                    System.out.println(String.join(" ", argsPart));
+                } else {
+                    System.out.println();
+                }
+                continue;
+            }
+
             // Unknown command — print error
             System.out.println(cmd + ": command not found");
         }
