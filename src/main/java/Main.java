@@ -17,7 +17,20 @@ public class Main {
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
 
-            if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
+            if (c == '\\' && inDoubleQuotes) {
+                // Backslash inside double quotes - only escapes $, ", backtick, \, and newline
+                if (i + 1 < line.length()) {
+                    char next = line.charAt(i + 1);
+                    if (next == '"' || next == '$' || next == '\\' || next == '`' || next == '\n') {
+                        current.append(next);
+                        i++;  // Skip the escaped character
+                    } else {
+                        current.append('\\');  // Backslash is literal before other chars
+                    }
+                } else {
+                    current.append('\\');  // Trailing backslash stays as-is
+                }
+            } else if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
                 // Backslash outside quotes - escape the next character
                 if (i + 1 < line.length()) {
                     current.append(line.charAt(i + 1));
