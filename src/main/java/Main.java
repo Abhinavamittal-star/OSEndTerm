@@ -11,19 +11,39 @@ class RedirectionInfo {
     String errorFile;
     boolean outputAppend;
     boolean errorAppend;
+    boolean background;
 
-    RedirectionInfo(String[] args, String outputFile, boolean outputAppend, String errorFile, boolean errorAppend) {
+    RedirectionInfo(String[] args, String outputFile, boolean outputAppend, String errorFile, boolean errorAppend, boolean background) {
         this.args = args;
         this.outputFile = outputFile;
         this.errorFile = errorFile;
         this.outputAppend = outputAppend;
         this.errorAppend = errorAppend;
+        this.background = background;
     }
 }
 
 public class Main {
     // Track the current working directory for the shell
     static String currentDir = System.getProperty("user.dir");
+
+    // Simple job struct
+    static class Job {
+        int id;
+        Process process;
+        String command;
+        boolean done;
+
+        Job(int id, Process process, String command) {
+            this.id = id;
+            this.process = process;
+            this.command = command;
+            this.done = false;
+        }
+    }
+
+    static List<Job> jobs = new ArrayList<>();
+    static int nextJobId = 1;
 
     // Extract redirection properties from command tokens uniformly
     static RedirectionInfo extractRedirection(String[] tokens) {
@@ -32,6 +52,7 @@ public class Main {
         String errorFile = null;
         boolean outputAppend = false;
         boolean errorAppend = false;
+        boolean background = false;
 
         for (int i = 0; i < tokens.length; i++) {
             String token = tokens[i];
@@ -60,12 +81,15 @@ public class Main {
                 outputFile = tokens[i + 1];
                 outputAppend = false;
                 i++;  // Skip filename
+            } else if ("&".equals(token) && i == tokens.length - 1) {
+                // Trailing & means background job
+                background = true;
             } else {
                 args.add(token);
             }
         }
 
-        return new RedirectionInfo(args.toArray(new String[0]), outputFile, outputAppend, errorFile, errorAppend);
+        return new RedirectionInfo(args.toArray(new String[0]), outputFile, outputAppend, errorFile, errorAppend, background);
     }
 
     // Parse a command line handling single quotes, double quotes, and backslash escaping
@@ -187,7 +211,7 @@ public class Main {
                 if ("type".equals(cmd)) {
                     if (redir.args.length > 1) {
                         String target = redir.args[1];
-                        if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target) || "cd".equals(target)) {
+                        if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target) || "cd".equals(target) || "jobs".equals(target)) {
                             System.out.println(target + " is a shell builtin");
                         } else {
                             String pathEnv = System.getenv("PATH");
@@ -300,7 +324,18 @@ public class Main {
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
                         Process p = pb.start();
-                        p.waitFor();
+
+                        if (redir.background) {
+                            int id = nextJobId++;
+                            String fullCommand = String.join(" ", redir.args);
+                            Job j = new Job(id, p, fullCommand);
+                            jobs.add(j);
+                            long pid = -1;
+                            try { pid = p.pid(); } catch (Throwable t) {}
+                            System.out.println("[" + id + "] " + pid);
+                        } else {
+                            p.waitFor();
+                        }
                     } catch (Exception e) {
                         System.err.println(cmd + ": error executing program");
                     }
