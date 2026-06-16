@@ -31,7 +31,7 @@ public class Main {
         Process process;
         String command;
         boolean done;
-        int sequence; // Tracks true execution order for markers (+/-)
+        int sequence;
 
         Job(int id, Process process, String command, int sequence) {
             this.id = id;
@@ -103,6 +103,90 @@ public class Main {
         }
 
         jobs.removeAll(toRemove);
+    }
+
+    // Helper to execute built-in commands reliably anywhere in the execution cycle
+    static boolean tryExecuteBuiltin(String[] args) {
+        if (args.length == 0) return false;
+        String cmd = args[0];
+
+        if ("exit".equals(cmd)) {
+            System.exit(0);
+            return true;
+        }
+        if ("echo".equals(cmd)) {
+            String[] echoArgs = java.util.Arrays.copyOfRange(args, 1, args.length);
+            System.out.println(String.join(" ", echoArgs));
+            return true;
+        }
+        if ("pwd".equals(cmd)) {
+            System.out.println(currentDir);
+            return true;
+        }
+        if ("cd".equals(cmd)) {
+            if (args.length < 2) {
+                System.out.println("cd: not enough arguments");
+                return true;
+            }
+            String originalPath = args[1];
+            String path = originalPath;
+            String homeDir = System.getenv("HOME");
+            if (homeDir == null || homeDir.isEmpty()) {
+                homeDir = System.getProperty("user.home");
+            }
+            if (path.equals("~")) {
+                path = homeDir;
+            } else if (path.startsWith("~/")) {
+                path = homeDir + path.substring(1);
+            }
+
+            File dir = path.startsWith("/") ? new File(path) : new File(currentDir, path);
+            try {
+                File canonicalDir = dir.getCanonicalFile();
+                if (canonicalDir.isDirectory()) {
+                    currentDir = canonicalDir.getPath();
+                } else {
+                    System.out.println("cd: " + originalPath + ": No such file or directory");
+                }
+            } catch (Exception e) {
+                System.out.println("cd: " + originalPath + ": No such file or directory");
+            }
+            return true;
+        }
+        if ("type".equals(cmd)) {
+            if (args.length > 1) {
+                String target = args[1];
+                if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target) || "cd".equals(target) || "jobs".equals(target)) {
+                    System.out.println(target + " is a shell builtin");
+                } else {
+                    String pathEnv = System.getenv("PATH");
+                    boolean found = false;
+                    if (pathEnv != null && !pathEnv.isEmpty()) {
+                        String[] dirs = pathEnv.split(File.pathSeparator);
+                        for (String dir : dirs) {
+                            if (dir == null || dir.isEmpty()) continue;
+                            File f = new File(dir, target);
+                            if (f.exists() && f.isFile() && f.canExecute()) {
+                                System.out.println(target + " is " + f.getAbsolutePath());
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!found) {
+                        System.out.println(target + ": not found");
+                    }
+                }
+            } else {
+                System.out.println("type: not found");
+            }
+            return true;
+        }
+        if ("jobs".equals(cmd)) {
+            reapJobs(true);
+            return true;
+        }
+        return false;
     }
 
     static RedirectionInfo extractRedirection(String[] tokens) {
@@ -242,60 +326,191 @@ public class Main {
                     RedirectionInfo redir2 = extractRedirection(parts2);
 
                     if (redir1.args.length > 0 && redir2.args.length > 0) {
+                        String cmd1 = redir1.args[0];
+                        String cmd2 = redir2.args[0];
+
+                        boolean isBuiltin1 = "echo".equals(cmd1) || "exit".equals(cmd1) || "type".equals(cmd1) || "pwd".equals(cmd1) || "cd".equals(cmd1) || "jobs".equals(cmd1);
+                        boolean isBuiltin2 = "echo".equals(cmd2) || "exit".equals(cmd2) || "type".equals(cmd2) || "pwd".equals(cmd2) || "cd".equals(cmd2) || "jobs".equals(cmd2);
+
+                        PrintStream originalOut = System.out;
+                        PrintStream originalErr = System.err;
+
                         try {
-                            ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
-                            ProcessBuilder pb2 = new ProcessBuilder(redir2.args);
+                            if (!isBuiltin1 && !isBuiltin2) {
+                                // CASE 1: Both External Commands
+                                ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
+                                ProcessBuilder pb2 = new ProcessBuilder(redir2.args);
 
-                            pb1.directory(new File(currentDir));
-                            pb2.directory(new File(currentDir));
+                                pb1.directory(new File(currentDir));
+                                pb2.directory(new File(currentDir));
 
-                            // Pipeline command 1 standard input and error rules
-                            pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                            if (redir1.errorFile != null) {
-                                File errFile = new File(redir1.errorFile);
-                                if (redir1.errorAppend) pb1.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
-                                else pb1.redirectError(ProcessBuilder.Redirect.to(errFile));
+                                pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                                if (redir1.errorFile != null) {
+                                    File errFile = new File(redir1.errorFile);
+                                    if (redir1.errorAppend) pb1.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                    else pb1.redirectError(ProcessBuilder.Redirect.to(errFile));
+                                } else {
+                                    pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                if (redir2.outputFile != null) {
+                                    File outFile = new File(redir2.outputFile);
+                                    if (redir2.outputAppend) pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(outFile));
+                                    else pb2.redirectOutput(ProcessBuilder.Redirect.to(outFile));
+                                } else {
+                                    pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                if (redir2.errorFile != null) {
+                                    File errFile = new File(redir2.errorFile);
+                                    if (redir2.errorAppend) pb2.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                    else pb2.redirectError(ProcessBuilder.Redirect.to(errFile));
+                                } else {
+                                    pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                List<ProcessBuilder> builders = new ArrayList<>();
+                                builders.add(pb1);
+                                builders.add(pb2);
+
+                                List<Process> pList = ProcessBuilder.startPipeline(builders);
+
+                                if (redir2.background) {
+                                    int id = getSmallestAvailableJobId();
+                                    String baseCommand = String.join(" ", redir1.args) + " | " + String.join(" ", redir2.args);
+                                    Job j = new Job(id, pList.get(pList.size() - 1), baseCommand, ++globalSequence);
+                                    jobs.add(j);
+                                    long pid = -1;
+                                    try { pid = pList.get(pList.size() - 1).pid(); } catch (Throwable t) {}
+                                    System.out.println("[" + id + "] " + pid);
+                                } else {
+                                    pList.get(pList.size() - 1).waitFor();
+                                }
+
+                            } else if (isBuiltin1 && !isBuiltin2) {
+                                // CASE 2: Built-in | External (e.g., echo apple-orange | wc)
+                                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                                PrintStream ps = new PrintStream(baos);
+                                System.setOut(ps);
+
+                                tryExecuteBuiltin(redir1.args);
+
+                                System.setOut(originalOut);
+                                ps.close();
+                                byte[] builtinOutput = baos.toByteArray();
+
+                                ProcessBuilder pb2 = new ProcessBuilder(redir2.args);
+                                pb2.directory(new File(currentDir));
+                                pb2.redirectInput(ProcessBuilder.Redirect.PIPE);
+
+                                if (redir2.outputFile != null) {
+                                    File outFile = new File(redir2.outputFile);
+                                    if (redir2.outputAppend) pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(outFile));
+                                    else pb2.redirectOutput(ProcessBuilder.Redirect.to(outFile));
+                                } else {
+                                    pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                if (redir2.errorFile != null) {
+                                    File errFile = new File(redir2.errorFile);
+                                    if (redir2.errorAppend) pb2.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                    else pb2.redirectError(ProcessBuilder.Redirect.to(errFile));
+                                } else {
+                                    pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                Process p2 = pb2.start();
+
+                                try (java.io.OutputStream os = p2.getOutputStream()) {
+                                    os.write(builtinOutput);
+                                    os.flush();
+                                }
+
+                                if (redir2.background) {
+                                    int id = getSmallestAvailableJobId();
+                                    String baseCommand = String.join(" ", redir1.args) + " | " + String.join(" ", redir2.args);
+                                    Job j = new Job(id, p2, baseCommand, ++globalSequence);
+                                    jobs.add(j);
+                                    long pid = -1;
+                                    try { pid = p2.pid(); } catch (Throwable t) {}
+                                    System.out.println("[" + id + "] " + pid);
+                                } else {
+                                    p2.waitFor();
+                                }
+
+                            } else if (!isBuiltin1 && isBuiltin2) {
+                                // CASE 3: External | Built-in (e.g., ls | type exit)
+                                ProcessBuilder pb1 = new ProcessBuilder(redir1.args);
+                                pb1.directory(new File(currentDir));
+                                pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                                pb1.redirectOutput(ProcessBuilder.Redirect.PIPE);
+
+                                if (redir1.errorFile != null) {
+                                    File errFile = new File(redir1.errorFile);
+                                    if (redir1.errorAppend) pb1.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
+                                    else pb1.redirectError(ProcessBuilder.Redirect.to(errFile));
+                                } else {
+                                    pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                                }
+
+                                Process p1 = pb1.start();
+
+                                // Drain pipeline input gracefully to avoid blocking or Broken Pipes
+                                try (java.io.InputStream is = p1.getInputStream()) {
+                                    is.readAllBytes();
+                                }
+                                p1.waitFor();
+
+                                PrintStream newOut = null;
+                                PrintStream newErr = null;
+                                if (redir2.outputFile != null) {
+                                    File outFile = new File(redir2.outputFile);
+                                    newOut = new PrintStream(new FileOutputStream(outFile, redir2.outputAppend));
+                                    System.setOut(newOut);
+                                }
+                                if (redir2.errorFile != null) {
+                                    File errFile = new File(redir2.errorFile);
+                                    newErr = new PrintStream(new FileOutputStream(errFile, redir2.errorAppend));
+                                    System.setErr(newErr);
+                                }
+
+                                tryExecuteBuiltin(redir2.args);
+
+                                if (newOut != null) newOut.close();
+                                if (newErr != null) newErr.close();
+
                             } else {
-                                pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                                // CASE 4: Built-in | Built-in
+                                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                                PrintStream ps = new PrintStream(baos);
+                                System.setOut(ps);
+
+                                tryExecuteBuiltin(redir1.args);
+
+                                System.setOut(originalOut);
+                                ps.close();
+
+                                PrintStream newOut = null;
+                                PrintStream newErr = null;
+                                if (redir2.outputFile != null) {
+                                    File outFile = new File(redir2.outputFile);
+                                    newOut = new PrintStream(new FileOutputStream(outFile, redir2.outputAppend));
+                                    System.setOut(newOut);
+                                }
+                                if (redir2.errorFile != null) {
+                                    File errFile = new File(redir2.errorFile);
+                                    newErr = new PrintStream(new FileOutputStream(errFile, redir2.errorAppend));
+                                    System.setErr(newErr);
+                                }
+
+                                tryExecuteBuiltin(redir2.args);
+
+                                if (newOut != null) newOut.close();
+                                if (newErr != null) newErr.close();
                             }
-
-                            // Pipeline command 2 standard output and error rules
-                            if (redir2.outputFile != null) {
-                                File outFile = new File(redir2.outputFile);
-                                if (redir2.outputAppend) pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(outFile));
-                                else pb2.redirectOutput(ProcessBuilder.Redirect.to(outFile));
-                            } else {
-                                pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                            }
-
-                            if (redir2.errorFile != null) {
-                                File errFile = new File(redir2.errorFile);
-                                if (redir2.errorAppend) pb2.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
-                                else pb2.redirectError(ProcessBuilder.Redirect.to(errFile));
-                            } else {
-                                pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
-                            }
-
-                            List<ProcessBuilder> builders = new ArrayList<>();
-                            builders.add(pb1);
-                            builders.add(pb2);
-
-                            List<Process> pList = ProcessBuilder.startPipeline(builders);
-
-                            if (redir2.background) {
-                                int id = getSmallestAvailableJobId();
-                                String baseCommand = String.join(" ", redir1.args) + " | " + String.join(" ", redir2.args);
-                                Job j = new Job(id, pList.get(pList.size() - 1), baseCommand, ++globalSequence);
-                                jobs.add(j);
-                                long pid = -1;
-                                try { pid = pList.get(pList.size() - 1).pid(); } catch (Throwable t) {}
-                                System.out.println("[" + id + "] " + pid);
-                            } else {
-                                // Wait specifically for the last process to finish output production
-                                pList.get(pList.size() - 1).waitFor();
-                            }
-                        } catch (Exception e) {
-                            System.err.println("Pipeline execution error");
+                        } finally {
+                            System.setOut(originalOut);
+                            System.setErr(originalErr);
                         }
                         continue;
                     }
@@ -307,7 +522,6 @@ public class Main {
             if (redir.args.length == 0) {
                 continue;
             }
-            String cmd = redir.args[0];
 
             PrintStream originalOut = System.out;
             PrintStream originalErr = System.err;
@@ -335,87 +549,11 @@ public class Main {
                     System.setErr(newErr);
                 }
 
-                if ("exit".equals(cmd)) {
-                    break;
-                }
-
-                if ("type".equals(cmd)) {
-                    if (redir.args.length > 1) {
-                        String target = redir.args[1];
-                        if ("echo".equals(target) || "exit".equals(target) || "type".equals(target) || "pwd".equals(target) || "cd".equals(target) || "jobs".equals(target)) {
-                            System.out.println(target + " is a shell builtin");
-                        } else {
-                            String pathEnv = System.getenv("PATH");
-                            boolean found = false;
-                            if (pathEnv != null && !pathEnv.isEmpty()) {
-                                String[] dirs = pathEnv.split(File.pathSeparator);
-                                for (String dir : dirs) {
-                                    if (dir == null || dir.isEmpty()) continue;
-                                    File f = new File(dir, target);
-                                    if (f.exists() && f.isFile() && f.canExecute()) {
-                                        System.out.println(target + " is " + f.getAbsolutePath());
-                                        found = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (!found) {
-                                System.out.println(target + ": not found");
-                            }
-                        }
-                    } else {
-                        System.out.println("type: not found");
-                    }
+                if (tryExecuteBuiltin(redir.args)) {
                     continue;
                 }
 
-                if ("echo".equals(cmd)) {
-                    String[] echoArgs = java.util.Arrays.copyOfRange(redir.args, 1, redir.args.length);
-                    System.out.println(String.join(" ", echoArgs));
-                    continue;
-                }
-
-                if ("pwd".equals(cmd)) {
-                    System.out.println(currentDir);
-                    continue;
-                }
-
-                if ("cd".equals(cmd)) {
-                    if (redir.args.length < 2) {
-                        System.out.println("cd: not enough arguments");
-                        continue;
-                    }
-                    String originalPath = redir.args[1];
-                    String path = originalPath;
-                    String homeDir = System.getenv("HOME");
-                    if (homeDir == null || homeDir.isEmpty()) {
-                        homeDir = System.getProperty("user.home");
-                    }
-                    if (path.equals("~")) {
-                        path = homeDir;
-                    } else if (path.startsWith("~/")) {
-                        path = homeDir + path.substring(1);
-                    }
-
-                    File dir = path.startsWith("/") ? new File(path) : new File(currentDir, path);
-                    try {
-                        File canonicalDir = dir.getCanonicalFile();
-                        if (canonicalDir.isDirectory()) {
-                            currentDir = canonicalDir.getPath();
-                        } else {
-                            System.out.println("cd: " + originalPath + ": No such file or directory");
-                        }
-                    } catch (Exception e) {
-                        System.out.println("cd: " + originalPath + ": No such file or directory");
-                    }
-                    continue;
-                }
-
-                if ("jobs".equals(cmd)) {
-                    reapJobs(true);
-                    continue;
-                }
-
+                String cmd = redir.args[0];
                 String pathEnv = System.getenv("PATH");
                 String executablePath = null;
                 if (pathEnv != null && !pathEnv.isEmpty()) {
