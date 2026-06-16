@@ -1,4 +1,3 @@
-
 import java.util.Scanner;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -282,14 +281,29 @@ public class Main {
                 }
 
                 if ("jobs".equals(cmd)) {
+                    // 1. Gather all running active background jobs
+                    List<Job> activeJobs = new ArrayList<>();
                     for (Job j : jobs) {
-                        // Only list running background jobs for this stage
                         if (!j.done && j.process.isAlive()) {
-                            String status = "Running";
-                            // Format status field to be exactly 24 characters wide left-aligned
-                            String paddedStatus = String.format("%-24s", status);
-                            System.out.println("[" + j.id + "]+  " + paddedStatus + j.command);
+                            activeJobs.add(j);
                         }
+                    }
+
+                    int n = activeJobs.size();
+                    // 2. Iterate and dynamically apply recency markers (+ or -)
+                    for (int i = 0; i < n; i++) {
+                        Job j = activeJobs.get(i);
+                        char marker = ' ';
+                        
+                        if (i == n - 1) {
+                            marker = '+'; // Most recently started
+                        } else if (i == n - 2) {
+                            marker = '-'; // Second most recently started
+                        }
+
+                        String status = "Running";
+                        String paddedStatus = String.format("%-24s", status);
+                        System.out.println("[" + j.id + "]" + marker + "  " + paddedStatus + j.command);
                     }
                     continue;
                 }
