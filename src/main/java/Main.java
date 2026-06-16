@@ -280,6 +280,16 @@ public class Main {
                     continue;
                 }
 
+                if ("jobs".equals(cmd)) {
+                    for (Job j : jobs) {
+                        String status = j.done ? "Done" : (j.process.isAlive() ? "Running" : "Done");
+                        long pid = -1;
+                        try { pid = j.process.pid(); } catch (Throwable t) {}
+                        System.out.println("[" + j.id + "] " + pid + " " + status + " " + j.command);
+                    }
+                    continue;
+                }
+
                 // --- Handle External Executables ---
                 String pathEnv = System.getenv("PATH");
                 String executablePath = null;
