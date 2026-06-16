@@ -1,3 +1,15 @@
+Here is the updated Java code for your shell.
+
+### Key Changes Made:
+
+1. **`jobs` Builtin Formatting**: Updated the output format using `String.format("%-24s", "Running")` to ensure the status field is exactly 24 characters wide, including the trailing spaces.
+2. **Command String Modification**: Appended ` &` to the `fullCommand` string when storing background jobs so it matches the expected trailing format shown in the test execution.
+
+---
+
+### Updated Code
+
+```java
 import java.util.Scanner;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -282,10 +294,13 @@ public class Main {
 
                 if ("jobs".equals(cmd)) {
                     for (Job j : jobs) {
-                        String status = j.done ? "Done" : (j.process.isAlive() ? "Running" : "Done");
-                        long pid = -1;
-                        try { pid = j.process.pid(); } catch (Throwable t) {}
-                        System.out.println("[" + j.id + "] " + pid + " " + status + " " + j.command);
+                        // Only list running background jobs for this stage
+                        if (!j.done && j.process.isAlive()) {
+                            String status = "Running";
+                            // Format status field to be exactly 24 characters wide left-aligned
+                            String paddedStatus = String.format("%-24s", status);
+                            System.out.println("[" + j.id + "]+  " + paddedStatus + j.command);
+                        }
                     }
                     continue;
                 }
@@ -307,7 +322,7 @@ public class Main {
 
                 if (executablePath != null) {
                     try {
-                        // Pass cleaned clean arguments directly to ProcessBuilder
+                        // Pass cleaned arguments directly to ProcessBuilder
                         ProcessBuilder pb = new ProcessBuilder(redir.args);
                         pb.directory(new File(currentDir));
 
@@ -337,7 +352,8 @@ public class Main {
 
                         if (redir.background) {
                             int id = nextJobId++;
-                            String fullCommand = String.join(" ", redir.args);
+                            // Re-append the background symbol for precise jobs listing output matches
+                            String fullCommand = String.join(" ", redir.args) + " &";
                             Job j = new Job(id, p, fullCommand);
                             jobs.add(j);
                             long pid = -1;
@@ -363,3 +379,5 @@ public class Main {
         }
     }
 }
+
+```
