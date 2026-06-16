@@ -23,9 +23,16 @@ public class Main {
                 continue;
             }
 
-            // Extract the command name (first token) and print error
+            // Extract the command name (first token)
             String[] parts = line.split("\\\\s+");
             String cmd = parts.length > 0 ? parts[0] : line;
+
+            // Handle builtin `exit` — terminate the shell
+            if ("exit".equals(cmd)) {
+                break;
+            }
+
+            // Unknown command — print error
             System.out.println(cmd + ": command not found");
         }
     }
